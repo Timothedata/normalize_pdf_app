@@ -23,7 +23,13 @@ uploaded = st.file_uploader(
 )
 
 if not uploaded:
-    st.info("📂 Glisse-dépose tes fichiers PDF ou sélectionne-les (Ctrl+A dans le dialog).")
+    st.info(
+        "📂 **Comment sélectionner tous les fichiers d'un dossier :**\n\n"
+        "1. Clique sur **Télécharger**\n"
+        "2. **Double-clique** sur ton dossier COA pour entrer dedans\n"
+        "3. Fais **Ctrl+A** pour tout sélectionner\n"
+        "4. Clique **Ouvrir**"
+    )
     st.stop()
 
 st.write(f"**{len(uploaded)} fichier(s) chargé(s)**")
