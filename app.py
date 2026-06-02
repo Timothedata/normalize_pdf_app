@@ -12,61 +12,92 @@ st.set_page_config(
 st.title("🔧 Normalisation PDF")
 st.caption(
     "Reconstruit les PDFs pour éviter les blocages WAF lors de l'upload sur Posit Connect. "
-    "Télécharge le ZIP puis uploade les fichiers normalisés dans l'application principale."
+    "Sélectionne un dossier entier (Chrome/Edge) ou plusieurs fichiers PDF."
 )
 
 uploaded = st.file_uploader(
     "Fichiers PDF à normaliser",
     type=["pdf"],
     accept_multiple_files=True,
+    label_visibility="collapsed",
 )
 
 if not uploaded:
-    st.info("Glisse-dépose tes fichiers PDF ou clique sur Browse.")
+    st.info("📂 Glisse-dépose tes fichiers PDF ou sélectionne-les (Ctrl+A dans le dialog).")
     st.stop()
 
 st.write(f"**{len(uploaded)} fichier(s) chargé(s)**")
 
-if st.button("🔄 Normaliser et télécharger le ZIP", type="primary"):
-    zip_buf = BytesIO()
-    logs = []
+if st.button("🔄 Normaliser", type="primary", use_container_width=True):
+    results = []
+    progress = st.progress(0, text="Normalisation en cours...")
+    total = len(uploaded)
 
-    with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-        progress = st.progress(0, text="Normalisation en cours...")
-        total = len(uploaded)
+    for i, f in enumerate(uploaded):
+        progress.progress((i + 1) / total, text=f"{i + 1}/{total} : {f.name}")
+        try:
+            reader = PdfReader(BytesIO(f.getvalue()))
+            writer = PdfWriter()
+            for page in reader.pages:
+                writer.add_page(page)
+            writer.add_metadata({})
+            out = BytesIO()
+            writer.write(out)
+            stem = f.name.rsplit(".", 1)[0]
+            results.append({
+                "name": stem + ".PDF",
+                "bytes": out.getvalue(),
+                "status": "ok",
+            })
+        except Exception as e:
+            results.append({"name": f.name, "bytes": None, "status": str(e)})
 
-        for i, f in enumerate(uploaded):
-            progress.progress((i + 1) / total, text=f"Traitement {i + 1}/{total} : {f.name}")
-            try:
-                reader = PdfReader(BytesIO(f.getvalue()))
-                writer = PdfWriter()
-                for page in reader.pages:
-                    writer.add_page(page)
-                writer.add_metadata({})
+    progress.empty()
+    st.session_state["results"] = results
 
-                out = BytesIO()
-                writer.write(out)
 
-                # Conserve l'extension en majuscule
-                stem = f.name.rsplit(".", 1)[0]
-                out_name = stem + ".PDF"
-                zf.writestr(out_name, out.getvalue())
-                logs.append(("✓", f.name, "OK"))
-            except Exception as e:
-                logs.append(("✗", f.name, str(e)))
+# ─── Résultats ────────────────────────────────────────────────────────────────
+if "results" in st.session_state:
+    results = st.session_state["results"]
+    ok = [r for r in results if r["status"] == "ok"]
+    err = [r for r in results if r["status"] != "ok"]
 
-        progress.empty()
+    st.success(f"✅ {len(ok)} fichier(s) normalisé(s)" + (f" — ⚠️ {len(err)} erreur(s)" if err else ""))
 
-    st.success("Normalisation terminée !")
+    if err:
+        with st.expander(f"❌ {len(err)} erreur(s)"):
+            for r in err:
+                st.write(f"- `{r['name']}` : {r['status']}")
 
-    # Journal
-    for icon, name, status in logs:
-        st.write(f"{icon} `{name}` — {status}")
+    if ok:
+        st.divider()
+        st.subheader("📥 Téléchargements")
 
-    st.download_button(
-        label="⬇️ Télécharger les PDFs normalisés (.zip)",
-        data=zip_buf.getvalue(),
-        file_name="PDFs_normalises.zip",
-        mime="application/zip",
-        type="primary",
-    )
+        # ZIP global
+        zip_buf = BytesIO()
+        with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for r in ok:
+                zf.writestr(r["name"], r["bytes"])
+
+        st.download_button(
+            label=f"⬇️ Télécharger tous les PDFs ({len(ok)}) en ZIP",
+            data=zip_buf.getvalue(),
+            file_name="PDFs_normalises.zip",
+            mime="application/zip",
+            use_container_width=True,
+        )
+
+        st.divider()
+        st.caption("Ou télécharge fichier par fichier :")
+
+        cols = st.columns(2)
+        for i, r in enumerate(ok):
+            with cols[i % 2]:
+                st.download_button(
+                    label=f"⬇️ {r['name']}",
+                    data=r["bytes"],
+                    file_name=r["name"],
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key=f"dl_{i}",
+                )
